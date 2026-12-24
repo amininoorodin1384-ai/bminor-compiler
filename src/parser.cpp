@@ -27,7 +27,8 @@ bool is_comparison_operator(const std::string& lexeme) {
 
 }
 
-Parser::Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {
+Parser::Parser(std::vector<Token> tokens, DiagnosticEngine& diagnostics)
+    : tokens_(std::move(tokens)), diagnostics_(diagnostics) {
     if (tokens_.empty()) {
         tokens_.push_back(Token{TokenType::EndOfFile, "", SourceLocation{}});
     }
@@ -70,18 +71,49 @@ const Token& Parser::advance() {
     if (!at_end()) {
         ++index_;
     }
-    return previous();
+    const Token& consumed = previous();
+    if (consumed.lexeme == ";" || consumed.lexeme == "}" || consumed.lexeme == "{") {
+        suppressing_reports_ = false;
+    }
+    return consumed;
 }
 
-void Parser::report(const std::string& message) {
-    errors_.push_back(ParseError{current().location, message});
+void Parser::report(DiagnosticCode code, const std::string& message) {
+    const Token& token = current();
+    const std::size_t length = token.lexeme.empty() ? 1 : token.lexeme.size();
+    report_at(code, token.location, length, message);
 }
 
-bool Parser::expect_lexeme(const std::string& lexeme, const std::string& message) {
+void Parser::report_at(DiagnosticCode code, const SourceLocation& location,
+                       std::size_t length, const std::string& message) {
+    
+    if (suppressing_reports_) {
+        return;
+    }
+    diagnostics_.report(code, location, length, message);
+}
+
+bool Parser::skip_invalid_tokens() {
+    bool skipped = false;
+    while (check(TokenType::Invalid)) {
+        advance();
+        skipped = true;
+    }
+    if (skipped) {
+        suppressing_reports_ = true;
+    }
+    return skipped;
+}
+
+bool Parser::expect_lexeme(const std::string& lexeme, const std::string& message,
+                           DiagnosticCode code) {
     if (match_lexeme(lexeme)) {
         return true;
     }
-    report(message);
+    if (skip_invalid_tokens() && match_lexeme(lexeme)) {
+        return true;
+    }
+    report(code, message);
     return false;
 }
 
@@ -113,14 +145,10 @@ void Parser::synchronize_declaration() {
     }
 }
 
-const std::vector<ParseError>& Parser::errors() const {
-    return errors_;
-}
-
 AstNodePtr Parser::parse_expression() {
     AstNodePtr expression = parse_assignment();
     if (!at_end()) {
-        report("Unexpected token after expression.");
+        report(DiagnosticCode::UnexpectedToken, "Unexpected token after expression.");
     }
     return expression;
 }
@@ -130,6 +158,9 @@ AstNodePtr Parser::parse_program() {
     AstNodePtr program = make_ast_node(AstKind::Program, location);
 
     while (!at_end()) {
+        if (skip_invalid_tokens()) {
+            continue;
+        }
         const std::size_t start = index_;
         if (looks_like_variable_declaration()) {
             AstNodePtr declaration = parse_declaration();
@@ -139,7 +170,7 @@ AstNodePtr Parser::parse_program() {
                 synchronize_declaration();
             }
         } else {
-            report("Expected a top-level declaration.");
+            report(DiagnosticCode::UnexpectedToken, "Expected a top-level declaration.");
             synchronize_declaration();
         }
         if (index_ == start && !at_end()) {
@@ -227,7 +258,7 @@ AstNodePtr Parser::parse_function_declaration(const Token& name) {
     if (!check_lexeme(")")) {
         do {
             if (!check(TokenType::Identifier)) {
-                report("Expected a parameter name.");
+                report(DiagnosticCode::UnexpectedToken, "Expected a parameter name.");
                 synchronize_statement();
                 return nullptr;
             }
@@ -292,7 +323,7 @@ AstNodePtr Parser::parse_type(bool allow_array_size) {
     std::string size;
     if (allow_array_size) {
         if (!check(TokenType::IntegerLiteral)) {
-            report("Expected a fixed integer size for array type.");
+            report(DiagnosticCode::UnexpectedToken, "Expected a fixed integer size for array type.");
             return nullptr;
         }
         size = advance().lexeme;
@@ -317,7 +348,7 @@ AstNodePtr Parser::parse_atomic_type() {
         const Token type_token = advance();
         return make_ast_node(AstKind::AtomicType, type_token.location, type_token.lexeme);
     }
-    report("Expected an atomic type.");
+    report(DiagnosticCode::UnexpectedToken, "Expected an atomic type.");
     return nullptr;
 }
 
@@ -330,7 +361,7 @@ AstNodePtr Parser::parse_initializer() {
     AstNodePtr initializer = make_ast_node(AstKind::ArrayInitializer,
                                            opening_brace.location);
     if (check_lexeme("}")) {
-        report("Array initializer must contain at least one expression.");
+        report(DiagnosticCode::UnexpectedToken, "Array initializer must contain at least one expression.");
         return nullptr;
     }
 
@@ -394,8 +425,7 @@ AstNodePtr Parser::parse_statement() {
         return parse_return_statement();
     }
     if (check(TokenType::Invalid)) {
-        report("Invalid token in statement.");
-        advance();
+        skip_invalid_tokens();
         return nullptr;
     }
 
@@ -514,6 +544,12 @@ AstNodePtr Parser::parse_return_statement() {
 }
 
 AstNodePtr Parser::parse_assignment() {
+    if (check(TokenType::Invalid)) {
+        const SourceLocation location = current().location;
+        skip_invalid_tokens();
+        return make_ast_node(AstKind::Empty, location);
+    }
+
     AstNodePtr left = parse_logical_or();
     if (match_lexeme("=")) {
         const Token operation = previous();
@@ -629,7 +665,7 @@ AstNodePtr Parser::parse_postfix() {
         if (match_lexeme("[")) {
             AstNodePtr index = parse_assignment();
             if (!match_lexeme("]")) {
-                report("Expected ']' after array index.");
+                report(DiagnosticCode::MissingClosingDelimiter, "Expected ']' after array index.");
                 return nullptr;
             }
             if (!index) {
@@ -649,7 +685,7 @@ AstNodePtr Parser::parse_postfix() {
                 }
             }
             if (!match_lexeme(")")) {
-                report("Expected ')' after function arguments.");
+                report(DiagnosticCode::MissingClosingDelimiter, "Expected ')' after function arguments.");
                 return nullptr;
             }
             for (const AstNodePtr& argument : call->children) {
@@ -695,13 +731,13 @@ AstNodePtr Parser::parse_primary() {
     if (match_lexeme("(")) {
         AstNodePtr expression = parse_assignment();
         if (!match_lexeme(")")) {
-            report("Expected ')' after expression.");
+            report(DiagnosticCode::MissingClosingDelimiter, "Expected ')' after expression.");
             return nullptr;
         }
         return expression;
     }
 
-    report("Expected an expression.");
+    report(DiagnosticCode::UnexpectedToken, "Expected an expression.");
     if (!at_end()) {
         advance();
     }

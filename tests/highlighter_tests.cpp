@@ -1,4 +1,5 @@
 #include "bminor/highlighter.hpp"
+#include "bminor/diagnostic.hpp"
 #include "bminor/lexer.hpp"
 #include "bminor/parser.hpp"
 
@@ -24,10 +25,11 @@ void test_html_highlighter_uses_ast_and_preserves_escaping() {
         "}\n";
     bminor::Lexer lexer(source, "highlight.bm");
     const std::vector<bminor::Token> tokens = lexer.scan_all();
-    bminor::Parser parser(tokens);
+    bminor::DiagnosticEngine diagnostics;
+    bminor::Parser parser(tokens, diagnostics);
     bminor::AstNodePtr program = parser.parse_program();
 
-    require(parser.errors().empty(), "highlighter sample parses cleanly");
+    require(diagnostics.empty(), "highlighter sample parses cleanly");
     const std::string html = bminor::highlight_html(source, tokens, program.get());
 
     require(html.find("<pre>") != std::string::npos, "HTML contains preformatted source");

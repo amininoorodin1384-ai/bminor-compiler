@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bminor/ast.hpp"
+#include "bminor/diagnostic.hpp"
 #include "bminor/token.hpp"
 
 #include <cstddef>
@@ -9,17 +10,11 @@
 
 namespace bminor {
 
-    struct ParseError {
-        SourceLocation location;
-        std::string message;
-    };
-
     class Parser {
     public:
-        explicit Parser(std::vector<Token> tokens);
+        Parser(std::vector<Token> tokens, DiagnosticEngine& diagnostics);
         AstNodePtr parse_expression();
         AstNodePtr parse_program();
-        const std::vector<ParseError>& errors() const;
 
     private:
         const Token& current() const;
@@ -30,8 +25,12 @@ namespace bminor {
         bool match_lexeme(const std::string& lexeme);
         const Token& advance();
         const Token& peek(std::size_t distance) const;
-        void report(const std::string& message);
-        bool expect_lexeme(const std::string& lexeme, const std::string& message);
+        void report(DiagnosticCode code, const std::string& message);
+        void report_at(DiagnosticCode code, const SourceLocation& location,
+                       std::size_t length, const std::string& message);
+        bool expect_lexeme(const std::string& lexeme, const std::string& message,
+                           DiagnosticCode code = DiagnosticCode::MissingClosingDelimiter);
+        bool skip_invalid_tokens();
         bool looks_like_variable_declaration() const;
         void synchronize_statement();
         void synchronize_declaration();
@@ -61,7 +60,8 @@ namespace bminor {
 
         std::vector<Token> tokens_;
         std::size_t index_ = 0;
-        std::vector<ParseError> errors_;
+        DiagnosticEngine& diagnostics_;
+        bool suppressing_reports_ = false;
     };
 
 }

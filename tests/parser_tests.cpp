@@ -1,3 +1,4 @@
+#include "bminor/diagnostic.hpp"
 #include "bminor/lexer.hpp"
 #include "bminor/parser.hpp"
 
@@ -16,16 +17,16 @@ void require(bool condition, const std::string& message) {
 }
 
 bminor::AstNodePtr parse_expression(const std::string& source,
-                                   std::vector<bminor::ParseError>& errors) {
+                                   bminor::DiagnosticEngine& diagnostics) {
     bminor::Lexer lexer(source, "expression.bm");
-    bminor::Parser parser(lexer.scan_all());
+    bminor::Parser parser(lexer.scan_all(), diagnostics);
     bminor::AstNodePtr expression = parser.parse_expression();
-    errors = parser.errors();
+    diagnostics.finalize();
     return expression;
 }
 
 void test_operator_precedence() {
-    std::vector<bminor::ParseError> errors;
+    bminor::DiagnosticEngine errors;
     bminor::AstNodePtr expression = parse_expression("x + 2 * 3", errors);
 
     require(expression != nullptr, "precedence expression has AST");
@@ -41,7 +42,7 @@ void test_operator_precedence() {
 }
 
 void test_assignment_and_exponent_associativity() {
-    std::vector<bminor::ParseError> errors;
+    bminor::DiagnosticEngine errors;
     bminor::AstNodePtr assignment = parse_expression("a = b = 3", errors);
 
     require(assignment != nullptr, "assignment expression has AST");
@@ -58,7 +59,7 @@ void test_assignment_and_exponent_associativity() {
 }
 
 void test_postfix_call_and_index() {
-    std::vector<bminor::ParseError> errors;
+    bminor::DiagnosticEngine errors;
     bminor::AstNodePtr expression = parse_expression("f(1, 2)[i]++", errors);
 
     require(expression != nullptr, "postfix expression has AST");
@@ -72,7 +73,7 @@ void test_postfix_call_and_index() {
 }
 
 void test_logical_precedence_and_parse_error() {
-    std::vector<bminor::ParseError> errors;
+    bminor::DiagnosticEngine errors;
     bminor::AstNodePtr expression = parse_expression("a < b && c == d || false", errors);
 
     require(expression != nullptr, "logical expression has AST");
@@ -83,7 +84,10 @@ void test_logical_precedence_and_parse_error() {
     bminor::AstNodePtr malformed = parse_expression("1 +", errors);
     require(malformed == nullptr, "incomplete expression does not produce a full AST");
     require(!errors.empty(), "incomplete expression reports an error");
-    require(errors[0].location.filename == "expression.bm", "parse error has source filename");
+    require(errors.diagnostics()[0].location.filename == "expression.bm",
+            "parse error has source filename");
+    require(errors.diagnostics()[0].code == bminor::DiagnosticCode::UnexpectedToken,
+            "incomplete expression reports an unexpected-token class");
 }
 
 void test_program_declarations_and_statements() {
@@ -96,12 +100,14 @@ void test_program_declarations_and_statements() {
         "  if (true) return 0; else return 1;\n"
         "}\n";
     bminor::Lexer lexer(source, "program.bm");
-    bminor::Parser parser(lexer.scan_all());
+    bminor::DiagnosticEngine diagnostics;
+    bminor::Parser parser(lexer.scan_all(), diagnostics);
     bminor::AstNodePtr program = parser.parse_program();
+    diagnostics.finalize();
 
     require(program != nullptr, "program AST is returned");
     require(program->kind == bminor::AstKind::Program, "program root kind");
-    require(parser.errors().empty(), "valid program has no parser errors");
+    require(diagnostics.empty(), "valid program has no parser errors");
     require(program->children.size() == 3, "program contains three declarations");
     require(program->children[0]->kind == bminor::AstKind::VariableDeclaration,
             "global variable declaration is parsed");
@@ -121,11 +127,13 @@ void test_program_error_recovery() {
         "}\n"
         "after: integer = 3;\n";
     bminor::Lexer lexer(source, "recovery.bm");
-    bminor::Parser parser(lexer.scan_all());
+    bminor::DiagnosticEngine diagnostics;
+    bminor::Parser parser(lexer.scan_all(), diagnostics);
     bminor::AstNodePtr program = parser.parse_program();
+    diagnostics.finalize();
 
     require(program != nullptr, "parser returns a partial program after an error");
-    require(!parser.errors().empty(), "malformed statement reports a parser error");
+    require(!diagnostics.empty(), "malformed statement reports a parser error");
     require(program->children.size() == 2, "parser continues with later declaration");
     require(program->children.back()->value == "after", "later declaration is recovered");
 }
