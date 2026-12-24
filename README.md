@@ -9,6 +9,7 @@ An educational, three-phase compiler project for the B-Minor language, implement
 - The recursive-descent Parser builds ASTs for expressions, variable and function declarations, prototypes, blocks, and the core statements. Basic panic-mode error recovery is implemented.
 - The syntax highlighter produces ANSI terminal output and standalone HTML/CSS. It uses AST information to distinguish function, variable, and parameter names.
 - Unit tests are in `tests/`; test executables are separate CMake targets.
+- Every lexical, syntactic, and (later) semantic problem is reported through one diagnostic engine that produces a human-readable stream and a machine-readable JSON report.
 
 ## Build and run
 
@@ -20,6 +21,7 @@ cmake --build build
 ./build/bminor --parse tests/program-smoke.bm
 ./build/bminor --highlight-ansi tests/program-smoke.bm
 ./build/bminor --highlight-html tests/program-smoke.bm program-highlight.html
+./build/bminor --parse tests/program-smoke.bm --diagnostics=json
 ```
 
 In CLion, open the directory containing `CMakeLists.txt`. Select the relevant target (`bminor`, `bminor_tests`, `bminor_parser_tests`, or `bminor_highlighter_tests`) to run the program or a test suite.
@@ -55,6 +57,59 @@ Keywords are `array`, `boolean`, `char`, `else`, `false`, `for`, `function`, `if
 Operators are `++`, `--`, unary/binary `-`, `!`, `^`, `*`, `/`, `%`, `+`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `&&`, `||`, and `=`. Separators are `(`, `)`, `[`, `]`, `{`, `}`, `,`, `;`, and `:`. The Lexer uses maximal munch for multi-character operators and checks a complete identifier against the keyword set before returning its token type. Unknown characters and unterminated block comments or literals produce `INVALID` tokens with source locations.
 
 The B-Minor reference uses `<=`; the Phase 1 handout explicitly gives `=<` as a maximal-munch example. To meet both texts, the current Lexer accepts `=<` as one operator token and preserves its original lexeme.
+
+## Diagnostics
+
+All problems are recorded by `DiagnosticEngine` (`include/bminor/diagnostic.hpp`) instead of being printed where they are detected. This keeps one ordering, one duplicate policy, and one output format for the whole front-end.
+
+Each diagnostic carries a severity, a stable class code, a message, the file/line/column of the offending token, and the length of the affected span in columns.
+
+### Classes and severities
+
+| Code | Class | Severity |
+|---|---|---|
+| `LEX001` | unrecognized character | error |
+| `LEX002` | unterminated string literal | error |
+| `LEX003` | unterminated character literal | error |
+| `LEX004` | unterminated block comment | error |
+| `LEX005` | string literal longer than 256 characters | error |
+| `LEX006` | character literal must hold exactly one character | error |
+| `LEX007` | identifier longer than 256 bytes | error |
+| `PAR001` | unexpected token | error |
+| `PAR002` | missing closing delimiter | error |
+| `SEM001` | undefined symbol | error |
+| `SEM002` | type mismatch in assignment | error |
+| `SEM003` | type mismatch in function call | error |
+| `SEM004` | duplicate declaration | error |
+| `SEM005` | wrong number of arguments | error |
+| `SEM006` | return type mismatch | error |
+| `SEM007` | variable shadows outer declaration | warning |
+| `SEM008` | use before initialization | warning |
+| `SEM009` | unused variable | info |
+
+`SEM*` classes are registered now so that severities live in a single table; the semantic analyzer in phase two only has to call `report`.
+
+### Output
+
+The default report is written to `stderr` and shows the offending line with the exact span underlined:
+
+```text
+main.bm:1:14: error: [LEX002] unterminated string literal
+  x: integer = "abc;
+               ^~~~~
+main.bm: 1 error, 0 warnings, 0 infos
+```
+
+`--diagnostics=json` writes a machine-readable report to `stdout` instead. In this mode the AST dump is suppressed so that `stdout` stays valid JSON. The report is validated with an independent parser (`python3 -m json.tool`) as part of development, and control bytes coming from binary input are escaped as `\u00XX`.
+
+### Behaviour rules
+
+1. **Nothing stops the analysis.** Reporting never throws; each stage returns a placeholder value and continues.
+2. **One root cause, one report.** Duplicate reports for the same class and position are collapsed in `finalize()`.
+3. **A token the lexer rejected is not re-reported by the parser.** The parser consumes invalid tokens silently and stays silent for the rest of the statement that contains one, so a single `@` produces one diagnostic rather than two.
+4. **Diagnostics are sorted by source position** before output, because discovery order (all lexical errors first, then syntactic ones) is not source order.
+5. **A span never underlines past its first line.** An unterminated block comment is clamped to the end of its opening line.
+6. **Exit codes** are 1 when at least one `error` was reported and 0 otherwise; warnings and infos alone do not fail the run.
 
 ## B-Minor grammar (EBNF)
 
@@ -134,3 +189,9 @@ primary_expression        ::= IDENTIFIER
 - Array variables use a fixed integer size; array parameters use `[]` without a size.
 - A complete program's required `main` function, constant-only global initialization, and type compatibility are semantic checks, not grammar productions.
 - AST nodes store their kind, source location, value, children, and an optional type annotation that starts empty. The Parser handles expressions, declarations, prototypes and definitions, blocks, and the core statements. The highlighter consumes token and AST information to generate ANSI and HTML output.
+
+## Known limitations
+
+- Nested array types (`array[3] array[2] integer`) are not accepted by the parser or by the grammar above; `parse_type` reads an atomic element type only. The structured `Type` representation introduced in phase two is recursive, so lifting this restriction later is a local change.
+- Identifiers are capped at 256 bytes and string literals at 256 value characters, matching the lexical rules above; exceeding either bound is reported as `LEX005` or `LEX007`.
+- `=<` is accepted as an alias for `<=` and keeps `<=` semantics, because the Phase 1 handout uses it as a maximal-munch example while the B-Minor reference uses `<=`.
