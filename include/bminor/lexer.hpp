@@ -23,7 +23,8 @@ namespace bminor {
         Token scan_number();
         Token scan_quoted_literal(char quote, TokenType token_type);
         Token scan_symbol();
-        Token make_token(TokenType type, std::size_t start, SourceLocation location) const;
+        Token make_token(TokenType type, std::size_t start, SourceLocation location,
+                         InvalidReason reason = InvalidReason::None) const;
 
         std::string source_;
         std::string filename_;

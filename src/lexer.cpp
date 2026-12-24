@@ -56,6 +56,20 @@ const char* token_type_name(TokenType type) {
     return "UNKNOWN";
 }
 
+const char* invalid_reason_name(InvalidReason reason) {
+    switch (reason) {
+        case InvalidReason::None: return "NONE";
+        case InvalidReason::UnrecognizedCharacter: return "UNRECOGNIZED_CHARACTER";
+        case InvalidReason::UnterminatedString: return "UNTERMINATED_STRING";
+        case InvalidReason::UnterminatedCharacter: return "UNTERMINATED_CHARACTER";
+        case InvalidReason::UnterminatedBlockComment: return "UNTERMINATED_BLOCK_COMMENT";
+        case InvalidReason::StringTooLong: return "STRING_TOO_LONG";
+        case InvalidReason::CharacterLiteralLength: return "CHARACTER_LITERAL_LENGTH";
+        case InvalidReason::IdentifierTooLong: return "IDENTIFIER_TOO_LONG";
+    }
+    return "UNKNOWN";
+}
+
 Lexer::Lexer(std::string source, std::string filename)
     : source_(std::move(source)), filename_(std::move(filename)) {}
 
@@ -109,7 +123,8 @@ std::optional<Token> Lexer::skip_whitespace_and_comments() {
                 advance();
                 advance();
             } else {
-                return make_token(TokenType::Invalid, start, location);
+                return make_token(TokenType::Invalid, start, location,
+                                  InvalidReason::UnterminatedBlockComment);
             }
         } else {
             skipping = false;
@@ -127,7 +142,7 @@ Token Lexer::scan_identifier_or_keyword() {
     }
     const std::string text = source_.substr(start, index_ - start);
     if (text.size() > 256) {
-        return Token{TokenType::Invalid, text, location};
+        return Token{TokenType::Invalid, text, location, InvalidReason::IdentifierTooLong};
     }
     return Token{is_keyword(text) ? TokenType::Keyword : TokenType::Identifier,
                  text, location};
@@ -145,16 +160,24 @@ Token Lexer::scan_number() {
 Token Lexer::scan_quoted_literal(char quote, TokenType token_type) {
     const std::size_t start = index_;
     const SourceLocation location{filename_, line_, column_};
+    const bool is_character = token_type == TokenType::CharacterLiteral;
     advance();
 
     std::size_t value_length = 0;
-    bool valid = true;
+    InvalidReason reason = InvalidReason::None;
+    
+    auto note_reason = [&reason](InvalidReason candidate) {
+        if (reason == InvalidReason::None) {
+            reason = candidate;
+        }
+    };
 
     while (!at_end() && current() != quote && !is_newline(current())) {
         if (current() == '\\') {
             advance();
             if (at_end() || is_newline(current())) {
-                valid = false;
+                note_reason(is_character ? InvalidReason::UnterminatedCharacter
+                                         : InvalidReason::UnterminatedString);
                 break;
             }
             advance();
@@ -163,23 +186,28 @@ Token Lexer::scan_quoted_literal(char quote, TokenType token_type) {
         }
 
         ++value_length;
-        if (token_type == TokenType::StringLiteral && value_length > 256) {
-            valid = false;
+        if (!is_character && value_length > 256) {
+            note_reason(InvalidReason::StringTooLong);
         }
-        if (token_type == TokenType::CharacterLiteral && value_length > 1) {
-            valid = false;
+        if (is_character && value_length > 1) {
+            note_reason(InvalidReason::CharacterLiteralLength);
         }
     }
 
     if (!at_end() && current() == quote) {
         advance();
-        if (token_type == TokenType::CharacterLiteral && value_length != 1) {
-            valid = false;
+        if (is_character && value_length != 1) {
+            note_reason(InvalidReason::CharacterLiteralLength);
         }
-        return make_token(valid ? token_type : TokenType::Invalid, start, location);
+    } else {
+        note_reason(is_character ? InvalidReason::UnterminatedCharacter
+                                 : InvalidReason::UnterminatedString);
     }
 
-    return make_token(TokenType::Invalid, start, location);
+    if (reason != InvalidReason::None) {
+        return make_token(TokenType::Invalid, start, location, reason);
+    }
+    return make_token(token_type, start, location);
 }
 
 Token Lexer::scan_symbol() {
@@ -219,12 +247,14 @@ Token Lexer::scan_symbol() {
         case ':':
             return make_token(TokenType::Separator, start, location);
         default:
-            return make_token(TokenType::Invalid, start, location);
+            return make_token(TokenType::Invalid, start, location,
+                              InvalidReason::UnrecognizedCharacter);
     }
 }
 
-Token Lexer::make_token(TokenType type, std::size_t start, SourceLocation location) const {
-    return Token{type, source_.substr(start, index_ - start), std::move(location)};
+Token Lexer::make_token(TokenType type, std::size_t start, SourceLocation location,
+                        InvalidReason reason) const {
+    return Token{type, source_.substr(start, index_ - start), std::move(location), reason};
 }
 
 std::vector<Token> Lexer::scan_all() {

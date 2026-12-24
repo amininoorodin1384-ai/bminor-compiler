@@ -17,6 +17,17 @@ namespace bminor {
         EndOfFile
     };
 
+    enum class InvalidReason {
+        None,
+        UnrecognizedCharacter,
+        UnterminatedString,
+        UnterminatedCharacter,
+        UnterminatedBlockComment,
+        StringTooLong,
+        CharacterLiteralLength,
+        IdentifierTooLong
+    };
+
     struct SourceLocation {
         std::string filename;
         std::size_t line = 1;
@@ -27,8 +38,10 @@ namespace bminor {
         TokenType type;
         std::string lexeme;
         SourceLocation location;
+        InvalidReason reason = InvalidReason::None;
     };
 
     const char* token_type_name(TokenType type);
+    const char* invalid_reason_name(InvalidReason reason);
 
 }
