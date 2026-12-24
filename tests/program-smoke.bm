@@ -1,9 +1,24 @@
-add: function integer (a: integer, b: integer) = {
-    return a + b;
+/* Helper function */
+twice: function integer (value: integer) = {
+    return value * 2; // Test.
 }
 
 main: function integer () = {
-    total: integer = add(2, 3);
-    print total;
-    return total;
+    values: array[3] integer = {1, 2, 3};
+    index: integer = 0;
+    total: integer = 0;
+    ready: boolean = true;
+    failed: boolean = false;
+
+    for (index = 0; index < 3; index++) {
+        total = total + values[index];
+    }
+
+    if (total >= 6 && ready && !failed) {
+        print "sum", total;
+    } else {
+        print "unexpected";
+    }
+
+    return twice(total);
 }

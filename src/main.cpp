@@ -49,7 +49,9 @@ bool read_source_file(const std::string& filename, std::string& source) {
 }
 
 void print_ast(const bminor::AstNode& node, std::size_t depth) {
-    std::cout << std::string(depth * 2, ' ') << bminor::ast_kind_name(node.kind);
+    std::cout << std::string(depth * 2, ' ') << bminor::ast_kind_name(node.kind)
+              << " [" << node.location.filename << ':'
+              << node.location.line << ':' << node.location.column << ']';
     if (!node.value.empty()) {
         std::cout << " \"" << escape_lexeme(node.value) << "\"";
     }

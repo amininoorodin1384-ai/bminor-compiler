@@ -33,6 +33,11 @@ void test_operator_precedence() {
     require(expression->kind == bminor::AstKind::BinaryExpression, "addition is root");
     require(expression->value == "+", "root operator is addition");
     require(expression->children[1]->value == "*", "multiplication binds more tightly");
+    require(expression->location.line == 1 && expression->location.column == 1,
+            "binary expression location points to its first token");
+    require(expression->children[1]->location.line == 1 &&
+            expression->children[1]->location.column == 5,
+            "nested binary expression location points to its first token");
 }
 
 void test_assignment_and_exponent_associativity() {

@@ -13,7 +13,8 @@ AstNodePtr make_unary_node(const Token& operation, AstNodePtr operand) {
 
 AstNodePtr make_binary_node(AstKind kind, const Token& operation,
                             AstNodePtr left, AstNodePtr right) {
-    AstNodePtr node = make_ast_node(kind, operation.location, operation.lexeme);
+    const SourceLocation location = left->location;
+    AstNodePtr node = make_ast_node(kind, location, operation.lexeme);
     node->children.push_back(std::move(left));
     node->children.push_back(std::move(right));
     return node;
