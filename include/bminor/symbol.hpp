@@ -43,6 +43,7 @@ namespace bminor {
         bool is_used = false;
         bool has_body = false;
         std::size_t ordinal = 0;
+        Scope* inner_scope = nullptr;
     };
 
     class Scope {

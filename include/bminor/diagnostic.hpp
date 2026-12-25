@@ -32,7 +32,8 @@ namespace bminor {
         ReturnTypeMismatch,
         ShadowedDeclaration,
         UseBeforeInitialization,
-        UnusedVariable
+        UnusedVariable,
+        IncompatibleFunctionRedefinition
     };
 
     const char* severity_name(Severity severity);
@@ -69,6 +70,7 @@ namespace bminor {
     };
 
     std::size_t diagnostic_span_length(const std::string& lexeme);
+
     std::vector<std::string> split_source_lines(const std::string& source);
 
 }
