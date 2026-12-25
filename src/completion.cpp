@@ -183,6 +183,22 @@ namespace bminor {
         return lines_;
     }
 
+    const std::string& CompletionEngine::source_text() const {
+        return source_;
+    }
+
+    const std::string& CompletionEngine::file_name() const {
+        return file_;
+    }
+
+    const AstNode* CompletionEngine::program() const {
+        return program_.get();
+    }
+
+    Scope* CompletionEngine::scope_at(SourceLocation position) const {
+        return scope_at_position(position);
+    }
+
     SemanticAnalyzer& CompletionEngine::analyzer() {
         return analyzer_;
     }

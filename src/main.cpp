@@ -1,7 +1,10 @@
+#include "bminor/completion.hpp"
 #include "bminor/diagnostic.hpp"
 #include "bminor/highlighter.hpp"
+#include "bminor/hover.hpp"
 #include "bminor/lexer.hpp"
 #include "bminor/parser.hpp"
+#include "bminor/semantic.hpp"
 #include "bminor/token.hpp"
 
 #include <cstdio>
@@ -19,7 +22,10 @@ namespace {
                   << "  " << program << " --tokens <source-file>\n"
                   << "  " << program << " --parse <source-file> [--diagnostics=json]\n"
                   << "  " << program << " --highlight-ansi <source-file> [--diagnostics=json]\n"
-                  << "  " << program << " --highlight-html <source-file> [<output-file>] [--diagnostics=json]\n";
+                  << "  " << program << " --highlight-html <source-file> [<output-file>] [--diagnostics=json]\n"
+                  << "  " << program << " --check <source-file> [--diagnostics=json]\n"
+                  << "  " << program << " --complete <source-file> <line> <column> [--diagnostics=json]\n"
+                  << "  " << program << " --hover <source-file> <line> <column> [--diagnostics=json]\n";
     }
 
     bool read_source_file(const std::string& filename, std::string& source) {
@@ -125,6 +131,115 @@ namespace {
         return std::string(argument) == "--diagnostics=json";
     }
 
+    bool parse_position(const std::string& text, std::size_t& value) {
+        if (text.empty()) {
+            return false;
+        }
+        for (char character : text) {
+            if (character < '0' || character > '9') {
+                return false;
+            }
+        }
+        value = static_cast<std::size_t>(std::stoul(text));
+        return value >= 1;
+    }
+
+    std::string escape_json_text(const std::string& text) {
+        std::string escaped;
+        for (char character : text) {
+            switch (character) {
+                case '"': escaped += "\\\""; break;
+                case '\\': escaped += "\\\\"; break;
+                case '\n': escaped += "\\n"; break;
+                case '\t': escaped += "\\t"; break;
+                default: escaped += character; break;
+            }
+        }
+        return escaped;
+    }
+
+    int run_check(const std::string& filename, const std::string& source, bool json_output) {
+        bminor::DiagnosticEngine diagnostics;
+        bminor::Lexer lexer(source, filename);
+        const std::vector<bminor::Token> tokens = lexer.scan_all();
+        report_lexical_errors(tokens, diagnostics);
+
+        bminor::Parser parser(tokens, diagnostics);
+        const bminor::AstNodePtr program = parser.parse_program();
+
+        bminor::ScopeManager scopes(diagnostics);
+        bminor::SemanticAnalyzer analyzer(diagnostics, scopes);
+        if (program) {
+            analyzer.analyze(*program);
+        }
+        diagnostics.finalize();
+
+        if (json_output) {
+            std::cout << diagnostics.to_json();
+        } else if (!diagnostics.empty()) {
+            std::cerr << diagnostics.to_text(bminor::split_source_lines(source));
+        }
+
+        if (!json_output) {
+            std::cout << scopes.all_symbols().size() << " symbol(s), "
+                      << diagnostics.count(bminor::Severity::Error) << " error(s), "
+                      << diagnostics.count(bminor::Severity::Warning) << " warning(s), "
+                      << diagnostics.count(bminor::Severity::Info) << " info(s)\n";
+        }
+
+        return diagnostics.has_errors() ? 1 : 0;
+    }
+
+    int run_complete(const std::string& filename, const std::string& source,
+                     bminor::SourceLocation position, bool json_output) {
+        bminor::CompletionEngine engine(source, filename);
+        const bminor::CompletionContext context = engine.context_at(position);
+        const std::vector<bminor::CompletionItem> items = engine.complete(position);
+
+        if (json_output) {
+            std::cout << "{\"context\":\"" << bminor::completion_context_name(context.kind)
+                      << "\",\"prefix\":\"" << escape_json_text(context.prefix) << "\"";
+            if (context.expected_type) {
+                std::cout << ",\"expected\":\""
+                          << escape_json_text(bminor::type_to_string(*context.expected_type)) << "\"";
+            }
+            std::cout << ",\"items\":[";
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                if (index != 0) {
+                    std::cout << ',';
+                }
+                std::cout << "{\"name\":\"" << escape_json_text(items[index].name) << "\",\"kind\":\""
+                          << bminor::symbol_kind_name(items[index].kind) << "\",\"detail\":\""
+                          << escape_json_text(items[index].detail) << "\",\"score\":"
+                          << items[index].score << '}';
+            }
+            std::cout << "]}\n";
+            return 0;
+        }
+
+        for (const bminor::CompletionItem& item : items) {
+            std::cout << item.name << '\t' << bminor::symbol_kind_name(item.kind) << '\t'
+                      << item.detail << '\t' << item.score << '\n';
+        }
+        return 0;
+    }
+
+    int run_hover(const std::string& filename, const std::string& source,
+                  bminor::SourceLocation position, bool json_output) {
+        bminor::CompletionEngine engine(source, filename);
+        bminor::HoverProvider provider(engine);
+        const std::optional<bminor::HoverInfo> info = provider.at(position);
+
+        if (!info) {
+            std::cerr << "no symbol at " << filename << ':' << position.line << ':'
+                      << position.column << '\n';
+            return 1;
+        }
+
+        std::cout << (json_output ? info->to_json() : info->to_text());
+        return 0;
+    }
+
 }
 
 int main(int argc, char** argv) {
@@ -149,13 +264,23 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (positional.empty() || positional.size() > 2) {
+    if (positional.empty() || positional.size() > 3) {
         print_usage(argv[0]);
         return 2;
     }
 
     const std::string filename = positional.front();
     const bool writes_html_file = mode == "--highlight-html" && positional.size() == 2;
+    const bool takes_position = mode == "--complete" || mode == "--hover";
+
+    if (takes_position && positional.size() != 3) {
+        print_usage(argv[0]);
+        return 2;
+    }
+    if (!takes_position && positional.size() == 3) {
+        print_usage(argv[0]);
+        return 2;
+    }
     if (positional.size() == 2 && !writes_html_file) {
         print_usage(argv[0]);
         return 2;
@@ -164,6 +289,25 @@ int main(int argc, char** argv) {
     std::string source;
     if (!read_source_file(filename, source)) {
         return 1;
+    }
+
+    if (mode == "--check") {
+        return run_check(filename, source, json_output);
+    }
+
+    if (takes_position) {
+        std::size_t line = 0;
+        std::size_t column = 0;
+        if (!parse_position(positional[1], line) || !parse_position(positional[2], column)) {
+            std::cerr << "line and column must be positive integers\n";
+            return 2;
+        }
+        bminor::SourceLocation position;
+        position.filename = filename;
+        position.line = line;
+        position.column = column;
+        return mode == "--hover" ? run_hover(filename, source, position, json_output)
+                                 : run_complete(filename, source, position, json_output);
     }
 
     bminor::Lexer lexer(source, filename);

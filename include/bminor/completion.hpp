@@ -49,6 +49,10 @@ namespace bminor {
         std::vector<CompletionItem> complete(SourceLocation position);
 
         const std::vector<std::string>& lines() const;
+        const std::string& source_text() const;
+        const std::string& file_name() const;
+        const AstNode* program() const;
+        Scope* scope_at(SourceLocation position) const;
 
         SemanticAnalyzer& analyzer();
 
