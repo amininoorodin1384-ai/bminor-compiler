@@ -1,86 +1,13 @@
-#include "bminor/diagnostic.hpp"
-#include "bminor/lexer.hpp"
-#include "bminor/parser.hpp"
-#include "bminor/semantic.hpp"
-#include "bminor/symbol.hpp"
-#include "bminor/type.hpp"
+#include "semantic_fixture.hpp"
 
-#include <cstdlib>
-#include <iostream>
-#include <string>
-#include <vector>
+using fixture::Analysis;
+using fixture::codes;
+using fixture::find_all;
+using fixture::find_kind;
+using fixture::find_name;
+using fixture::require;
 
 namespace {
-
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        std::cerr << "Test failed: " << message << '\n';
-        std::exit(1);
-    }
-}
-
-struct Analysis {
-    bminor::DiagnosticEngine diagnostics;
-    bminor::ScopeManager scopes;
-    bminor::SemanticAnalyzer analyzer;
-    bminor::AstNodePtr program;
-
-    explicit Analysis(const std::string& source)
-        : scopes(diagnostics), analyzer(diagnostics, scopes) {
-        bminor::Lexer lexer(source, "semantic.bm");
-        bminor::Parser parser(lexer.scan_all(), diagnostics);
-        program = parser.parse_program();
-        if (program) {
-            analyzer.analyze(*program);
-        }
-        diagnostics.finalize();
-    }
-
-    bminor::SymbolPtr global(const std::string& name) {
-        return scopes.global_scope()->lookup_local(name);
-    }
-
-    bminor::Scope* function_scope(const std::string& name) {
-        const bminor::SymbolPtr symbol = global(name);
-        return symbol ? symbol->inner_scope : nullptr;
-    }
-};
-
-void collect_nodes(const bminor::AstNode& node, bminor::AstKind kind, const std::string& value,
-                   std::vector<const bminor::AstNode*>& out) {
-    if (node.kind == kind && (value.empty() || node.value == value)) {
-        out.push_back(&node);
-    }
-    for (const bminor::AstNodePtr& child : node.children) {
-        if (child) {
-            collect_nodes(*child, kind, value, out);
-        }
-    }
-}
-
-const bminor::AstNode* find_name(const Analysis& analysis, const std::string& name,
-                                 std::size_t index = 0) {
-    std::vector<const bminor::AstNode*> found;
-    collect_nodes(*analysis.program, bminor::AstKind::NameExpression, name, found);
-    return index < found.size() ? found[index] : nullptr;
-}
-
-const bminor::AstNode* find_kind(const Analysis& analysis, bminor::AstKind kind) {
-    std::vector<const bminor::AstNode*> found;
-    collect_nodes(*analysis.program, kind, std::string{}, found);
-    return found.empty() ? nullptr : found.front();
-}
-
-std::string codes(const bminor::DiagnosticEngine& diagnostics) {
-    std::string result;
-    for (const bminor::Diagnostic& diagnostic : diagnostics.diagnostics()) {
-        if (!result.empty()) {
-            result += ",";
-        }
-        result += bminor::diagnostic_code_id(diagnostic.code);
-    }
-    return result;
-}
 
 void test_global_variable_is_registered() {
     Analysis analysis("x: integer = 5;\n");
