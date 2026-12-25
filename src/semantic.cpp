@@ -14,6 +14,7 @@ namespace bminor {
         node_symbols_.clear();
         node_scopes_.clear();
         node_types_.clear();
+        reported_uninitialized_.clear();
         functions_without_definition_.clear();
 
         for (const AstNodePtr& child : program.children) {
@@ -32,6 +33,8 @@ namespace bminor {
                 }
             }
         }
+
+        report_unused_variables();
     }
 
     void SemanticAnalyzer::scan_declaration(const AstNode& node) {
@@ -303,7 +306,28 @@ namespace bminor {
         }
     }
 
-    void SemanticAnalyzer::analyze_expression(AstNode& node) {
+    void SemanticAnalyzer::report_unused_variables() {
+        for (const SymbolPtr& symbol : scopes_.all_symbols()) {
+            if (!symbol || symbol->kind != SymbolKind::Variable || symbol->is_used) {
+                continue;
+            }
+            diagnostics_.report(DiagnosticCode::UnusedVariable, symbol->definition_loc,
+                                symbol->name.empty() ? 1 : symbol->name.size(),
+                                "variable '" + symbol->name + "' is declared but never read");
+        }
+    }
+
+    void SemanticAnalyzer::mark_written(const AstNode* node) {
+        if (node == nullptr || node->kind != AstKind::NameExpression) {
+            return;
+        }
+        const SymbolPtr symbol = symbol_at(node);
+        if (symbol && symbol->kind == SymbolKind::Variable) {
+            symbol->is_initialized = true;
+        }
+    }
+
+    void SemanticAnalyzer::analyze_expression(AstNode& node, bool write_target) {
         node_scopes_[&node] = scopes_.current();
 
         switch (node.kind) {
@@ -320,11 +344,11 @@ namespace bminor {
                 annotate(node, make_atomic_type(TypeKind::String));
                 break;
             case AstKind::NameExpression:
-                resolve_name(node);
+                resolve_name(node, write_target);
                 break;
             case AstKind::AssignmentExpression:
-                analyze_expression(*node.children[0]);
                 analyze_expression(*node.children[1]);
+                analyze_expression(*node.children[0], true);
                 annotate(node, check_assignment(node));
                 break;
             case AstKind::BinaryExpression:
@@ -333,10 +357,13 @@ namespace bminor {
                 annotate(node, check_binary(node));
                 break;
             case AstKind::UnaryExpression:
+                analyze_expression(*node.children[0]);
+                annotate(node, check_unary(node));
+                break;
             case AstKind::PostfixExpression:
                 analyze_expression(*node.children[0]);
-                annotate(node, node.kind == AstKind::UnaryExpression ? check_unary(node)
-                                                                    : check_postfix(node));
+                mark_written(node.children[0].get());
+                annotate(node, check_postfix(node));
                 break;
             case AstKind::IndexExpression:
                 analyze_expression(*node.children[0]);
@@ -360,7 +387,7 @@ namespace bminor {
         }
     }
 
-    void SemanticAnalyzer::resolve_name(AstNode& node) {
+    void SemanticAnalyzer::resolve_name(AstNode& node, bool write_target) {
         const SymbolPtr symbol = scopes_.lookup(node.value);
         if (!symbol) {
             report_at(node, DiagnosticCode::UndefinedSymbol,
@@ -370,6 +397,21 @@ namespace bminor {
         }
         scopes_.add_reference(symbol, node.location);
         remember(&node, symbol);
+
+        if (symbol->kind == SymbolKind::Variable) {
+            if (write_target) {
+                symbol->is_initialized = true;
+            } else {
+                symbol->is_used = true;
+                if (!symbol->is_initialized &&
+                    reported_uninitialized_.insert(symbol.get()).second) {
+                    report_at(node, DiagnosticCode::UseBeforeInitialization,
+                              "variable '" + node.value
+                                  + "' is read before it is assigned a value");
+                }
+            }
+        }
+
         annotate(node, symbol->type ? symbol->type : make_unknown_type());
     }
 

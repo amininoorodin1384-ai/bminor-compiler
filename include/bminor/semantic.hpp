@@ -6,6 +6,7 @@
 #include "bminor/type.hpp"
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace bminor {
@@ -35,9 +36,11 @@ namespace bminor {
         void analyze_block(AstNode& block, bool opens_scope);
         void analyze_statement(AstNode& node);
         void analyze_local_declaration(AstNode& node);
-        void analyze_expression(AstNode& node);
+        void analyze_expression(AstNode& node, bool write_target = false);
         void analyze_return_statement(AstNode& node);
-        void resolve_name(AstNode& node);
+        void resolve_name(AstNode& node, bool write_target);
+        void mark_written(const AstNode* node);
+        void report_unused_variables();
 
         void check_declaration_initializer(AstNode& node, const TypePtr& declared);
         void check_array_literal(AstNode& literal, const TypePtr& declared);
@@ -71,6 +74,7 @@ namespace bminor {
         std::unordered_map<const AstNode*, Scope*> node_scopes_;
         std::unordered_map<const AstNode*, TypePtr> node_types_;
         TypePtr current_return_type_;
+        std::unordered_set<const Symbol*> reported_uninitialized_;
         TypePtr integer_type_;
         TypePtr boolean_type_;
     };
