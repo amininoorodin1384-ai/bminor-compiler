@@ -93,6 +93,7 @@ namespace bminor {
             case DiagnosticCode::UseBeforeInitialization: return "SEM008";
             case DiagnosticCode::UnusedVariable: return "SEM009";
             case DiagnosticCode::IncompatibleFunctionRedefinition: return "SEM010";
+            case DiagnosticCode::TypeMismatchInExpression: return "SEM011";
         }
         return "UNKNOWN";
     }

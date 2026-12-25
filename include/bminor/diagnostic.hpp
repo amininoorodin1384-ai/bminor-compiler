@@ -33,7 +33,8 @@ namespace bminor {
         ShadowedDeclaration,
         UseBeforeInitialization,
         UnusedVariable,
-        IncompatibleFunctionRedefinition
+        IncompatibleFunctionRedefinition,
+        TypeMismatchInExpression
     };
 
     const char* severity_name(Severity severity);
