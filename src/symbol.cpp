@@ -116,6 +116,13 @@ namespace bminor {
         current_ = child.get();
     }
 
+    void ScopeManager::enter_existing_scope(Scope* scope) {
+        if (scope == nullptr) {
+            return;
+        }
+        current_ = scope;
+    }
+
     void ScopeManager::leave_scope() {
         if (current_ != nullptr && current_->parent() != nullptr) {
             current_ = current_->parent();

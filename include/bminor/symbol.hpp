@@ -80,6 +80,7 @@ namespace bminor {
         explicit ScopeManager(DiagnosticEngine& diagnostics);
 
         void enter_scope(ScopeKind kind, SourceLocation location, std::string label = {});
+        void enter_existing_scope(Scope* scope);
         void leave_scope();
 
         Scope* current() const;
