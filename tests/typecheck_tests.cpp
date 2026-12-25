@@ -1,7 +1,8 @@
 #include "semantic_fixture.hpp"
 
 using fixture::Analysis;
-using fixture::codes;
+using fixture::find_diagnostic;
+using fixture::problems;
 using fixture::find_all;
 using fixture::find_name;
 using fixture::require;
@@ -31,7 +32,7 @@ void test_literal_types_are_annotated() {
                 "char", "character literal");
     require(rendered(analysis, find_all(analysis, bminor::AstKind::StringLiteral).front()) ==
                 "string", "string literal");
-    require(analysis.diagnostics.empty(), "well typed literals report nothing");
+    require(problems(analysis.diagnostics).empty(), "well typed literals report nothing");
 }
 
 void test_every_expression_node_carries_an_annotation() {
@@ -58,7 +59,7 @@ void test_arithmetic_result_is_integer() {
     const bminor::AstNode* division =
         find_all(analysis, bminor::AstKind::BinaryExpression, "/").front();
     require(rendered(analysis, division) == "integer", "division yields integer");
-    require(analysis.diagnostics.empty(), "integer arithmetic reports nothing");
+    require(problems(analysis.diagnostics).empty(), "integer arithmetic reports nothing");
 }
 
 void test_arithmetic_rejects_non_integer() {
@@ -68,7 +69,7 @@ void test_arithmetic_rejects_non_integer() {
         "}\n");
     const bminor::Diagnostic& diagnostic = analysis.diagnostics.diagnostics().front();
 
-    require(codes(analysis.diagnostics) == "SEM011", "string arithmetic reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "string arithmetic reports SEM011");
     require(diagnostic.location.column == 10, "caret sits under the offending string");
     require(diagnostic.length == 3, "length covers the string literal");
 }
@@ -79,7 +80,7 @@ void test_logical_operator_requires_boolean() {
         "  return 1 && true;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "logical on integer reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "logical on integer reports SEM011");
 }
 
 void test_ordering_operator_accepts_integers_only() {
@@ -88,7 +89,7 @@ void test_ordering_operator_accepts_integers_only() {
         "  return 'a' < 'b';\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "ordering on char reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "ordering on char reports SEM011");
 }
 
 void test_ordering_result_is_boolean() {
@@ -97,7 +98,7 @@ void test_ordering_result_is_boolean() {
         "  return 1 < 2;\n"
         "}\n");
 
-    require(analysis.diagnostics.empty(), "integer comparison reports nothing");
+    require(problems(analysis.diagnostics).empty(), "integer comparison reports nothing");
     const bminor::AstNode* comparison =
         find_all(analysis, bminor::AstKind::BinaryExpression, "<").front();
     require(rendered(analysis, comparison) == "boolean", "comparison yields boolean");
@@ -109,7 +110,7 @@ void test_equality_requires_matching_types() {
         "  return 1 == 'c';\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "mixed equality reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "mixed equality reports SEM011");
 }
 
 void test_equality_rejects_arrays() {
@@ -120,7 +121,7 @@ void test_equality_rejects_arrays() {
         "  return x == y;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "array equality reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "array equality reports SEM011");
 }
 
 void test_unary_operators_are_checked() {
@@ -129,7 +130,7 @@ void test_unary_operators_are_checked() {
         "  return !1;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "logical not on integer reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "logical not on integer reports SEM011");
 }
 
 void test_negation_requires_integer() {
@@ -138,7 +139,7 @@ void test_negation_requires_integer() {
         "  return -\"a\";\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "negating a string reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "negating a string reports SEM011");
 }
 
 void test_assignment_requires_the_exact_type() {
@@ -149,14 +150,14 @@ void test_assignment_requires_the_exact_type() {
         "  return x;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "assigning string to integer reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "assigning string to integer reports SEM002");
 }
 
 void test_initializer_must_match_the_declared_type() {
     Analysis analysis(
         "x: integer = \"hi\";\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "declared type mismatch reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "declared type mismatch reports SEM002");
 }
 
 void test_char_and_integer_do_not_mix() {
@@ -167,7 +168,7 @@ void test_char_and_integer_do_not_mix() {
         "  return n;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "char to integer reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "char to integer reports SEM002");
 }
 
 void test_assignment_to_a_function_is_rejected() {
@@ -178,7 +179,7 @@ void test_assignment_to_a_function_is_rejected() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "assigning to a function reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "assigning to a function reports SEM002");
 }
 
 void test_call_argument_count_is_checked() {
@@ -188,7 +189,7 @@ void test_call_argument_count_is_checked() {
         "  return f(1, 2);\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM005", "extra argument reports SEM005");
+    require(problems(analysis.diagnostics) == "SEM005", "extra argument reports SEM005");
 }
 
 void test_call_argument_type_is_checked() {
@@ -198,7 +199,7 @@ void test_call_argument_type_is_checked() {
         "  return writechar(65);\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM003", "integer for char reports SEM003");
+    require(problems(analysis.diagnostics) == "SEM003", "integer for char reports SEM003");
 }
 
 void test_unsized_array_accepts_a_sized_argument() {
@@ -209,7 +210,7 @@ void test_unsized_array_accepts_a_sized_argument() {
         "  return total(numbers);\n"
         "}\n");
 
-    require(analysis.diagnostics.empty(), "array[] parameter accepts array[4] argument");
+    require(problems(analysis.diagnostics).empty(), "array[] parameter accepts array[4] argument");
 }
 
 void test_array_size_mismatch_is_reported() {
@@ -220,14 +221,14 @@ void test_array_size_mismatch_is_reported() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "array[3] versus array[4] reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "array[3] versus array[4] reports SEM002");
 }
 
 void test_array_parameter_must_be_unsized() {
     Analysis analysis(
         "total: function integer (values: array[3] integer) = { return values[0]; }\n");
 
-    require(codes(analysis.diagnostics).rfind("PAR002", 0) == 0,
+    require(problems(analysis.diagnostics).rfind("PAR002", 0) == 0,
             "a sized array parameter is a grammar error, as in B-Minor");
 }
 
@@ -237,7 +238,7 @@ void test_return_type_must_match_the_signature() {
         "  return true;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM006", "boolean return from integer function");
+    require(problems(analysis.diagnostics) == "SEM006", "boolean return from integer function");
 }
 
 void test_void_function_cannot_return_a_value() {
@@ -246,7 +247,7 @@ void test_void_function_cannot_return_a_value() {
         "  return 1;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM006", "value return from a void function");
+    require(problems(analysis.diagnostics) == "SEM006", "value return from a void function");
 }
 
 void test_value_function_cannot_return_nothing() {
@@ -255,7 +256,7 @@ void test_value_function_cannot_return_nothing() {
         "  return;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM006", "bare return in an integer function");
+    require(problems(analysis.diagnostics) == "SEM006", "bare return in an integer function");
 }
 
 void test_indexing_requires_an_array() {
@@ -265,7 +266,7 @@ void test_indexing_requires_an_array() {
         "  return x[0];\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "indexing an integer reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "indexing an integer reports SEM011");
 }
 
 void test_index_must_be_an_integer() {
@@ -275,7 +276,7 @@ void test_index_must_be_an_integer() {
         "  return values[\"a\"];\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "string index reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "string index reports SEM011");
 }
 
 void test_index_expression_has_the_element_type() {
@@ -285,7 +286,7 @@ void test_index_expression_has_the_element_type() {
         "  return letters[1];\n"
         "}\n");
 
-    require(analysis.diagnostics.empty(), "char array indexing reports nothing");
+    require(problems(analysis.diagnostics).empty(), "char array indexing reports nothing");
     const bminor::AstNode* index = find_all(analysis, bminor::AstKind::IndexExpression).front();
     require(rendered(analysis, index) == "char", "index expression yields the element type");
 }
@@ -293,13 +294,13 @@ void test_index_expression_has_the_element_type() {
 void test_array_initializer_count_is_checked() {
     Analysis analysis("values: array[2] integer = {1, 2, 3};\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "too many elements reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "too many elements reports SEM002");
 }
 
 void test_array_initializer_element_type_is_checked() {
     Analysis analysis("values: array[2] integer = {1, \"x\"};\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "wrong element type reports SEM002");
+    require(problems(analysis.diagnostics) == "SEM002", "wrong element type reports SEM002");
 }
 
 void test_assignment_to_an_array_element_is_checked() {
@@ -310,7 +311,7 @@ void test_assignment_to_an_array_element_is_checked() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM002", "element assignment checks the value type");
+    require(problems(analysis.diagnostics) == "SEM002", "element assignment checks the value type");
 }
 
 void test_array_literal_elements_are_analyzed_once() {
@@ -322,7 +323,7 @@ void test_array_literal_elements_are_analyzed_once() {
         "}\n");
     const bminor::SymbolPtr symbol = analysis.function_scope("main")->lookup_local("v");
 
-    require(analysis.diagnostics.empty(), "an array initializer of names is well typed");
+    require(problems(analysis.diagnostics).empty(), "an array initializer of names is well typed");
     require(symbol->references.size() == 3, "each use is recorded exactly once");
 }
 
@@ -335,7 +336,7 @@ void test_condition_must_be_boolean() {
         "  return 1;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "integer condition reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "integer condition reports SEM011");
 }
 
 void test_for_condition_must_be_boolean() {
@@ -348,7 +349,7 @@ void test_for_condition_must_be_boolean() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM011", "string for condition reports SEM011");
+    require(problems(analysis.diagnostics) == "SEM011", "string for condition reports SEM011");
 }
 
 void test_undefined_name_produces_a_single_diagnostic() {
@@ -357,7 +358,7 @@ void test_undefined_name_produces_a_single_diagnostic() {
         "  return nope + 1;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "unknown propagates without new errors");
+    require(problems(analysis.diagnostics) == "SEM001", "unknown propagates without new errors");
 }
 
 void test_unknown_in_assignment_does_not_cascade() {
@@ -368,7 +369,7 @@ void test_unknown_in_assignment_does_not_cascade() {
         "  return x;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "only the undefined name is reported");
+    require(problems(analysis.diagnostics) == "SEM001", "only the undefined name is reported");
 }
 
 void test_valid_program_stays_clean() {
@@ -389,7 +390,7 @@ void test_valid_program_stays_clean() {
         "  return total;\n"
         "}\n");
 
-    require(analysis.diagnostics.empty(), "a correct program reports nothing");
+    require(problems(analysis.diagnostics).empty(), "a correct program reports nothing");
     require(!analysis.diagnostics.has_errors(), "no errors");
 }
 

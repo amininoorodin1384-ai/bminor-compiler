@@ -61,6 +61,11 @@ add_executable(bminor_typecheck_tests
 )
 target_link_libraries(bminor_typecheck_tests PRIVATE bminor_core)
 
+add_executable(bminor_initialization_tests
+        tests/initialization_tests.cpp
+)
+target_link_libraries(bminor_initialization_tests PRIVATE bminor_core)
+
 if(MSVC)
     target_compile_options(bminor_core PRIVATE /W4)
     target_compile_options(bminor PRIVATE /W4)
@@ -72,6 +77,7 @@ if(MSVC)
     target_compile_options(bminor_scope_tests PRIVATE /W4)
     target_compile_options(bminor_semantic_tests PRIVATE /W4)
     target_compile_options(bminor_typecheck_tests PRIVATE /W4)
+    target_compile_options(bminor_initialization_tests PRIVATE /W4)
 else()
     target_compile_options(bminor_core PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor PRIVATE -Wall -Wextra -Wpedantic)
@@ -83,6 +89,7 @@ else()
     target_compile_options(bminor_scope_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_semantic_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_typecheck_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bminor_initialization_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 enable_testing()
@@ -94,6 +101,7 @@ add_test(NAME type_tests COMMAND bminor_type_tests)
 add_test(NAME scope_tests COMMAND bminor_scope_tests)
 add_test(NAME semantic_tests COMMAND bminor_semantic_tests)
 add_test(NAME typecheck_tests COMMAND bminor_typecheck_tests)
+add_test(NAME initialization_tests COMMAND bminor_initialization_tests)
 add_test(NAME cli_help COMMAND bminor --help)
 add_test(
         NAME cli_parse_smoke

@@ -59,6 +59,30 @@ namespace fixture {
         return result;
     }
 
+    inline const bminor::Diagnostic* find_diagnostic(const bminor::DiagnosticEngine& diagnostics,
+                                                     bminor::DiagnosticCode code) {
+        for (const bminor::Diagnostic& diagnostic : diagnostics.diagnostics()) {
+            if (diagnostic.code == code) {
+                return &diagnostic;
+            }
+        }
+        return nullptr;
+    }
+
+    inline std::string problems(const bminor::DiagnosticEngine& diagnostics) {
+        std::string result;
+        for (const bminor::Diagnostic& diagnostic : diagnostics.diagnostics()) {
+            if (diagnostic.severity == bminor::Severity::Info) {
+                continue;
+            }
+            if (!result.empty()) {
+                result += ",";
+            }
+            result += bminor::diagnostic_code_id(diagnostic.code);
+        }
+        return result;
+    }
+
     inline void collect_nodes(const bminor::AstNode& node, bminor::AstKind kind,
                               const std::string& value,
                               std::vector<const bminor::AstNode*>& out) {

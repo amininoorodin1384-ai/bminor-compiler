@@ -1,7 +1,8 @@
 #include "semantic_fixture.hpp"
 
 using fixture::Analysis;
-using fixture::codes;
+using fixture::find_diagnostic;
+using fixture::problems;
 using fixture::find_all;
 using fixture::find_kind;
 using fixture::find_name;
@@ -21,7 +22,7 @@ void test_global_variable_is_registered() {
             "global variable location");
     require(symbol->scope == analysis.scopes.global_scope(), "global variable scope pointer");
     require(symbol->is_initialized, "initializer marks the variable initialized");
-    require(analysis.diagnostics.empty(), "valid program reports nothing");
+    require(problems(analysis.diagnostics).empty(), "valid program reports nothing");
 }
 
 void test_variable_without_initializer_is_not_initialized() {
@@ -74,7 +75,7 @@ void test_function_definition_registers_parameters() {
     require(bminor::type_to_string(*second->type) == "array[] char", "array parameter type");
     require(first->is_initialized, "parameters arrive initialized");
     require(first->scope == symbol->inner_scope, "parameter points at the function scope");
-    require(analysis.diagnostics.empty(), "well formed function reports nothing");
+    require(problems(analysis.diagnostics).empty(), "well formed function reports nothing");
 }
 
 void test_prototype_then_definition_merge() {
@@ -87,7 +88,7 @@ void test_prototype_then_definition_merge() {
 
     require(symbol != nullptr, "merged function is registered");
     require(symbol->has_body, "definition upgrades the prototype");
-    require(analysis.diagnostics.empty(), "matching prototype and definition are not duplicates");
+    require(problems(analysis.diagnostics).empty(), "matching prototype and definition are not duplicates");
     require(analysis.analyzer.functions_without_definition().empty(),
             "merged function is no longer pending");
 }
@@ -99,7 +100,7 @@ void test_signature_mismatch_is_reported() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM010", "signature mismatch reports SEM010");
+    require(problems(analysis.diagnostics) == "SEM010", "signature mismatch reports SEM010");
     require(analysis.diagnostics.diagnostics().front().severity == bminor::Severity::Error,
             "signature mismatch is an error");
 }
@@ -109,7 +110,7 @@ void test_double_definition_is_a_duplicate() {
         "f: function integer () = { return 0; }\n"
         "f: function integer () = { return 1; }\n");
 
-    require(codes(analysis.diagnostics) == "SEM004", "double definition reports SEM004");
+    require(problems(analysis.diagnostics) == "SEM004", "double definition reports SEM004");
 }
 
 void test_duplicate_global_variable_is_reported() {
@@ -117,7 +118,7 @@ void test_duplicate_global_variable_is_reported() {
         "x: integer = 1;\n"
         "x: integer = 2;\n");
 
-    require(codes(analysis.diagnostics) == "SEM004", "duplicate global variable reports SEM004");
+    require(problems(analysis.diagnostics) == "SEM004", "duplicate global variable reports SEM004");
 }
 
 void test_variable_and_function_with_the_same_name_conflict() {
@@ -125,14 +126,14 @@ void test_variable_and_function_with_the_same_name_conflict() {
         "x: integer = 1;\n"
         "x: function integer () = { return 0; }\n");
 
-    require(codes(analysis.diagnostics) == "SEM004", "name kind conflict reports SEM004");
+    require(problems(analysis.diagnostics) == "SEM004", "name kind conflict reports SEM004");
 }
 
 void test_duplicate_parameter_is_reported() {
     Analysis analysis(
         "f: function integer (a: integer, a: boolean) = { return 0; }\n");
 
-    require(codes(analysis.diagnostics) == "SEM004", "duplicate parameter reports SEM004");
+    require(problems(analysis.diagnostics) == "SEM004", "duplicate parameter reports SEM004");
 }
 
 void test_parameter_shadowing_global_is_a_warning() {
@@ -140,9 +141,11 @@ void test_parameter_shadowing_global_is_a_warning() {
         "x: integer = 1;\n"
         "f: function integer (x: integer) = { return x; }\n");
 
-    require(codes(analysis.diagnostics) == "SEM007", "parameter shadowing reports SEM007");
-    require(analysis.diagnostics.diagnostics().front().severity == bminor::Severity::Warning,
-            "shadowing stays a warning");
+    require(problems(analysis.diagnostics) == "SEM007", "parameter shadowing reports SEM007");
+    const bminor::Diagnostic* shadowing =
+        find_diagnostic(analysis.diagnostics, bminor::DiagnosticCode::ShadowedDeclaration);
+    require(shadowing != nullptr, "shadowing diagnostic exists");
+    require(shadowing->severity == bminor::Severity::Warning, "shadowing stays a warning");
     require(!analysis.diagnostics.has_errors(), "shadowing does not fail the run");
 }
 
@@ -151,7 +154,7 @@ void test_same_parameter_name_in_two_functions_is_fine() {
         "f: function integer (a: integer) = { return a; }\n"
         "g: function integer (a: integer) = { return a; }\n");
 
-    require(analysis.diagnostics.empty(), "separate functions may reuse parameter names");
+    require(problems(analysis.diagnostics).empty(), "separate functions may reuse parameter names");
     require(analysis.function_scope("f") != analysis.function_scope("g"),
             "each function owns a distinct scope");
 }
@@ -182,7 +185,7 @@ void test_local_variable_resolves_inside_its_function() {
     require(symbol->definition_loc.line == 2, "symbol points at the declaration");
     require(symbol->references.size() == 1, "one reference is recorded");
     require(symbol->references.front().line == 3, "reference location is the use site");
-    require(analysis.diagnostics.empty(), "resolved program reports nothing");
+    require(problems(analysis.diagnostics).empty(), "resolved program reports nothing");
 }
 
 void test_parameter_resolves_inside_the_body() {
@@ -195,7 +198,7 @@ void test_parameter_resolves_inside_the_body() {
 
     require(symbol != nullptr, "parameter reference resolves");
     require(symbol->kind == bminor::SymbolKind::Parameter, "resolves to the parameter");
-    require(analysis.diagnostics.empty(), "parameter use reports nothing");
+    require(problems(analysis.diagnostics).empty(), "parameter use reports nothing");
 }
 
 void test_call_to_a_later_function_resolves() {
@@ -211,13 +214,13 @@ void test_call_to_a_later_function_resolves() {
 
     require(symbol != nullptr, "forward call resolves");
     require(symbol->kind == bminor::SymbolKind::Function, "forward call resolves to a function");
-    require(analysis.diagnostics.empty(), "forward call reports nothing");
+    require(problems(analysis.diagnostics).empty(), "forward call reports nothing");
 }
 
 void test_undefined_name_is_reported() {
     Analysis analysis("main: function integer () = { return nope; }\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "undefined name reports SEM001");
+    require(problems(analysis.diagnostics) == "SEM001", "undefined name reports SEM001");
     const bminor::Diagnostic& diagnostic = analysis.diagnostics.diagnostics().front();
     require(diagnostic.severity == bminor::Severity::Error, "undefined name is an error");
     require(diagnostic.location.line == 1 && diagnostic.location.column == 38,
@@ -231,13 +234,13 @@ void test_undefined_callee_is_reported_once() {
         "  return 0;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "undefined callee reports a single SEM001");
+    require(problems(analysis.diagnostics) == "SEM001", "undefined callee reports a single SEM001");
 }
 
 void test_undefined_global_initializer_is_reported() {
     Analysis analysis("a: integer = zzz;\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "undefined initializer reports SEM001");
+    require(problems(analysis.diagnostics) == "SEM001", "undefined initializer reports SEM001");
 }
 
 void test_global_initializer_sees_every_global_name() {
@@ -246,7 +249,7 @@ void test_global_initializer_sees_every_global_name() {
         "b: integer = 1;\n");
     const bminor::SymbolPtr target = analysis.global("b");
 
-    require(analysis.diagnostics.empty(), "the declaration pass makes later globals visible");
+    require(problems(analysis.diagnostics).empty(), "the declaration pass makes later globals visible");
     require(target->references.size() == 1, "the initializer reference is recorded");
 }
 
@@ -278,7 +281,7 @@ void test_block_scope_does_not_leak_outwards() {
         "  return y;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM001", "name is gone after the block ends");
+    require(problems(analysis.diagnostics) == "SEM001", "name is gone after the block ends");
     require(analysis.function_scope("main")->lookup_local("y") == nullptr,
             "the block variable is not in the function scope");
 }
@@ -290,7 +293,7 @@ void test_body_redeclaring_a_parameter_is_an_error() {
         "  return a;\n"
         "}\n");
 
-    require(codes(analysis.diagnostics) == "SEM004",
+    require(problems(analysis.diagnostics) == "SEM004",
             "the body shares the parameter scope, so redeclaring is an error");
 }
 
@@ -306,7 +309,7 @@ void test_inner_block_shadows_the_function_level_variable() {
         "}\n");
     const bminor::SymbolPtr outer = analysis.function_scope("main")->lookup_local("x");
 
-    require(codes(analysis.diagnostics) == "SEM007", "inner declaration reports shadowing");
+    require(problems(analysis.diagnostics) == "SEM007", "inner declaration reports shadowing");
     require(outer != nullptr, "outer variable still exists");
     require(outer->references.size() == 1, "only the outer return resolves to the outer symbol");
     require(outer->references.front().line == 7, "the outer reference is the return statement");
@@ -329,8 +332,9 @@ void test_every_reference_is_kept_in_order() {
 
     require(symbol != nullptr, "variable exists");
     require(symbol->references.size() == 3, "all three uses are recorded");
-    require(symbol->references[0].line == 3 && symbol->references[0].column == 3,
-            "assignment target is the first reference");
+    require(symbol->references[0].line == 3 && symbol->references[0].column == 7,
+            "the right side of the assignment is evaluated first");
+    require(symbol->references[1].column == 3, "the assignment target is visited second");
     require(symbol->references[2].line == 4, "return use is the last reference");
 }
 
@@ -354,7 +358,7 @@ void test_declaration_scope_matches_where_it_was_resolved() {
         "}\n");
     const bminor::SymbolPtr symbol = analysis.global("g");
 
-    require(analysis.diagnostics.empty(), "global use inside a body resolves outward");
+    require(problems(analysis.diagnostics).empty(), "global use inside a body resolves outward");
     require(symbol->references.size() == 1, "the global records the inner reference");
     require(symbol->references.front().line == 3, "reference points inside the function");
 }
