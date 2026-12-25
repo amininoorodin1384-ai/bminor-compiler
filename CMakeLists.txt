@@ -10,6 +10,7 @@ add_library(bminor_core
         src/lexer.cpp
         src/parser.cpp
         src/highlighter.cpp
+        src/semantic.cpp
         src/symbol.cpp
         src/type.cpp
 )
@@ -50,6 +51,11 @@ add_executable(bminor_scope_tests
 )
 target_link_libraries(bminor_scope_tests PRIVATE bminor_core)
 
+add_executable(bminor_semantic_tests
+        tests/semantic_tests.cpp
+)
+target_link_libraries(bminor_semantic_tests PRIVATE bminor_core)
+
 if(MSVC)
     target_compile_options(bminor_core PRIVATE /W4)
     target_compile_options(bminor PRIVATE /W4)
@@ -59,6 +65,7 @@ if(MSVC)
     target_compile_options(bminor_diagnostic_tests PRIVATE /W4)
     target_compile_options(bminor_type_tests PRIVATE /W4)
     target_compile_options(bminor_scope_tests PRIVATE /W4)
+    target_compile_options(bminor_semantic_tests PRIVATE /W4)
 else()
     target_compile_options(bminor_core PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor PRIVATE -Wall -Wextra -Wpedantic)
@@ -68,6 +75,7 @@ else()
     target_compile_options(bminor_diagnostic_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_type_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_scope_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bminor_semantic_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 enable_testing()
@@ -77,6 +85,7 @@ add_test(NAME html_highlighter_tests COMMAND bminor_highlighter_tests)
 add_test(NAME diagnostic_tests COMMAND bminor_diagnostic_tests)
 add_test(NAME type_tests COMMAND bminor_type_tests)
 add_test(NAME scope_tests COMMAND bminor_scope_tests)
+add_test(NAME semantic_tests COMMAND bminor_semantic_tests)
 add_test(NAME cli_help COMMAND bminor --help)
 add_test(
         NAME cli_parse_smoke
