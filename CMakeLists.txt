@@ -11,6 +11,7 @@ add_library(bminor_core
         src/parser.cpp
         src/highlighter.cpp
         src/completion.cpp
+        src/hover.cpp
         src/semantic.cpp
         src/symbol.cpp
         src/type.cpp
@@ -72,6 +73,11 @@ add_executable(bminor_completion_tests
 )
 target_link_libraries(bminor_completion_tests PRIVATE bminor_core)
 
+add_executable(bminor_hover_tests
+        tests/hover_tests.cpp
+)
+target_link_libraries(bminor_hover_tests PRIVATE bminor_core)
+
 if(MSVC)
     target_compile_options(bminor_core PRIVATE /W4)
     target_compile_options(bminor PRIVATE /W4)
@@ -85,6 +91,7 @@ if(MSVC)
     target_compile_options(bminor_typecheck_tests PRIVATE /W4)
     target_compile_options(bminor_initialization_tests PRIVATE /W4)
     target_compile_options(bminor_completion_tests PRIVATE /W4)
+    target_compile_options(bminor_hover_tests PRIVATE /W4)
 else()
     target_compile_options(bminor_core PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor PRIVATE -Wall -Wextra -Wpedantic)
@@ -98,6 +105,7 @@ else()
     target_compile_options(bminor_typecheck_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_initialization_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_options(bminor_completion_tests PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(bminor_hover_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 enable_testing()
@@ -111,8 +119,35 @@ add_test(NAME semantic_tests COMMAND bminor_semantic_tests)
 add_test(NAME typecheck_tests COMMAND bminor_typecheck_tests)
 add_test(NAME initialization_tests COMMAND bminor_initialization_tests)
 add_test(NAME completion_tests COMMAND bminor_completion_tests)
+add_test(NAME hover_tests COMMAND bminor_hover_tests)
 add_test(NAME cli_help COMMAND bminor --help)
 add_test(
         NAME cli_parse_smoke
         COMMAND bminor --parse "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm"
 )
+add_test(
+        NAME cli_check_smoke
+        COMMAND bminor --check "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm"
+)
+add_test(
+        NAME cli_complete_smoke
+        COMMAND bminor --complete "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm" 7 3
+)
+add_test(
+        NAME cli_hover_smoke
+        COMMAND bminor --hover "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm" 3 12
+)
+add_test(
+        NAME cli_hover_empty_position
+        COMMAND bminor --hover "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm" 5 1
+)
+set_tests_properties(cli_hover_empty_position PROPERTIES WILL_FAIL TRUE)
+
+find_program(BASH_PROGRAM bash)
+if(BASH_PROGRAM)
+    add_test(
+            NAME cli_semantic_smoke
+            COMMAND ${BASH_PROGRAM} "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_semantic_smoke.sh"
+            $<TARGET_FILE:bminor> "${CMAKE_CURRENT_SOURCE_DIR}/tests/program-smoke.bm"
+    )
+endif()
